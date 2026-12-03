@@ -92,7 +92,7 @@
 
       <section class="card" id="cardTilt">
         <h2>2 · Tilt steering</h2>
-        <p class="how">Tap Enable, allow motion if asked, then hold the device in landscape and turn it like a steering wheel. The dot should follow: right when you turn right, and reach the end at about 30°.</p>
+        <p class="how">Tap Enable, allow motion if asked, then hold the device in landscape and turn it like a steering wheel. The dot should follow: right when you turn right, and reach the end at about 15°.</p>
         <div class="row">
           <button id="tiltBtn">Enable tilt</button>
           <button id="tiltInv" class="alt">Invert</button>
@@ -237,7 +237,7 @@ $('tiltBtn').addEventListener('click', async () => {
 });
 function tiltInfo() {
   $('steerDot').style.left = (50 + tilt.steer * 46) + '%';
-  const f = v => (v >= 0 ? ' ' : '') + v.toFixed(2);
+  const f = v => v == null ? '  —  ' : (v >= 0 ? ' ' : '') + v.toFixed(2);
   const lines = [
     `result      ${tiltResult}${Tilt.needsPermission ? ' (this device asks permission)' : ''}`,
     `events      ${tilt.events}${tilt.active && tilt.events === 0 ? '  <- none yet: no sensor, or blocked' : ''}`,

@@ -57,6 +57,11 @@ export class Tilt {
       if (res !== 'granted') return 'denied';
     }
     if (!this.active) { window.addEventListener('devicemotion', this._on); this.active = true; }
+    // Some browsers have the API but no sensor behind it: no readings within a second means no tilt.
+    if (!this.events) {
+      for (let i = 0; i < 20 && !this.events; i++) await new Promise(r => setTimeout(r, 50));
+      if (!this.events) { this.disable(); return 'unsupported'; }
+    }
     return 'ok';
   }
   disable() {

@@ -176,8 +176,13 @@ const KEY = 'berm-busters-den';      // other games share this origin: keep the 
 export function loadDen() {
   let den = null;
   try { den = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) {}
-  if (!den || typeof den !== 'object') den = {};
-  den.found = den.found || {}; den.shiny = den.shiny || {}; den.buddy = den.buddy || null; den.hatched = den.hatched || 0;
+  // A save from a damaged or hand-edited store keeps only the parts that have the right shape.
+  const obj = v => v && typeof v === 'object' && !Array.isArray(v);
+  if (!obj(den)) den = {};
+  if (!obj(den.found)) den.found = {};
+  if (!obj(den.shiny)) den.shiny = {};
+  if (typeof den.buddy !== 'string' || !CRITTERS.some(c => c.id === den.buddy)) den.buddy = null;
+  if (!(Number.isFinite(den.hatched) && den.hatched >= 0)) den.hatched = 0;
   return den;
 }
 export function saveDen(den) { try { localStorage.setItem(KEY, JSON.stringify(den)); } catch (e) {} }

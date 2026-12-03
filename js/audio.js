@@ -24,7 +24,8 @@ export class Sound {
         const len = this.ctx.sampleRate; this.noiseBuf = this.ctx.createBuffer(1, len, len);
         const d = this.noiseBuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       }
-      if (this.ctx.state === 'suspended') this.ctx.resume();
+      // iOS reports 'interrupted' after a call or another app: resume from anything but running.
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
     } catch (e) {}
   }
   setSfx(on) { this.sfxOn = on; if (this.sfx) this.sfx.gain.value = on ? 0.5 : 0; }

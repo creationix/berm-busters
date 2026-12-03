@@ -22,6 +22,10 @@ const settings = Object.assign({}, DEFAULTS);
 try { Object.assign(settings, JSON.parse(localStorage.getItem(LS + 'settings') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem(LS + 'settings', JSON.stringify(settings)); } catch (e) {} };
 const RIVALS = { easy: [0.8, 0.016], normal: [0.86, 0.016], fast: [0.92, 0.015] };
+// Saved settings can be from an older version: anything this one does not know goes back to its default.
+const CHOICES = { character: CHARACTERS.map(c => c.id), steer: ['buttons', 'tilt'], daredevil: ['on', 'off'], assist: Object.keys(ASSIST), autoGo: ['on', 'off'], rivals: Object.keys(RIVALS) };
+for (const k in CHOICES) if (!CHOICES[k].includes(settings[k])) settings[k] = DEFAULTS[k];
+for (const k of ['sfx', 'music']) if (typeof settings[k] !== 'boolean') settings[k] = DEFAULTS[k];
 
 // ---------- world ----------
 const tracks = COURSES.map(buildTrack);
@@ -31,6 +35,7 @@ const world = new World($('view'), track);
 const sound = new Sound();
 const keyboard = new Keyboard();
 const tilt = new Tilt();
+try { tilt.invert = localStorage.getItem(LS + 'tiltInvert') === '1'; } catch (e) {}   // set on the device check page
 const portraits = {};
 for (const ch of CHARACTERS) portraits[ch.id] = world.portrait(ch);
 const critterPics = {};
@@ -77,7 +82,7 @@ function startRace() {
   show(null);
   sound.setFinalLap(false);
   sound.startMusic();
-  if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {});
+  keepAwake(true);
 }
 
 // ---------- in-race display ----------
@@ -182,6 +187,7 @@ function updateHud(hud, race) {
 // ---------- sim events → sound and messages ----------
 function handleEvent(e, race) {
   world.onEvent(e, race);
+  if (e.type === 'respawn') race.racers[e.r]._snap = true;     // cut the camera to a respawned rider, never glide
   if (G.mode === 'attract') return;
   if (e.type === 'count') { sound.count(); for (const h of G.huds) say(h, String(e.n), '', 0.9); return; }
   if (e.type === 'go') { sound.go(); for (const h of G.huds) say(h, 'GO!', 'gold', 1); return; }
@@ -212,7 +218,7 @@ function handleEvent(e, race) {
       const lost = hud.dropped ? ` −${hud.dropped} 🥚` : '';
       say(hud, (hud.gotBy ? hud.gotBy + ' got you!' : 'BOOM!') + lost, 'red', 1.6); hud.gotBy = null; hud.dropped = 0; break;
     }
-    case 'respawn': sound.respawn(); hud.racer._snap = true; break;
+    case 'respawn': sound.respawn(); break;
     case 'lap': { const final = e.lap === race.laps; sound.lap(final); if (final) sound.setFinalLap(true); say(hud, final ? 'FINAL LAP!' : 'LAP ' + e.lap, final ? 'gold' : '', 1.3); break; }
     // the race tune ends at the line; the fanfare plays over silence
     case 'finish': sound.stopMusic(); sound.finish(e.place); say(hud, e.place + ORD(e.place) + '!', 'gold', 2.6); hud.view.orbit = true; break;
@@ -225,8 +231,7 @@ function tick() {
   const inputs = [];
   for (let i = 0; i < G.inputs.length; i++) {
     const o = G.inputs[i].read(TICK);
-    inputs[G.huds[i].racer.index] = o;
-    if (o.pause) pause();
+    inputs[G.huds[i].racer.index] = o;     // gamepad Start is handled in menuPads, once a frame
   }
   race.step(inputs);
   for (const e of race.events) handleEvent(e, race);
@@ -240,7 +245,12 @@ function draw(dt) {
   const race = G.race;
   if (G.mode === 'attract') {
     G.followT -= dt;
-    if (G.followT <= 0) { G.followT = 9; G.views[0].racer = race.order[Math.floor(Math.random() * 3)].index; G.views[0].ready = false; }
+    if (G.followT <= 0) {
+      // follow one of the leaders who is on the trail: a falling rider would leave the camera where the last one was
+      const pick = race.order.slice(0, 3).filter(r => r.mode === 'drive');
+      if (pick.length) { G.views[0].racer = pick[Math.floor(Math.random() * pick.length)].index; G.views[0].ready = false; }
+      G.followT = pick.length ? 9 : 0.5;
+    }
   }
   // how far we are between the last simulation step and the next one
   const alpha = G.mode === 'paused' || G.testing ? 1 : clamp(G.acc / TICK, 0, 1);
@@ -249,7 +259,7 @@ function draw(dt) {
   for (const r of race.racers) r._snap = false;
   world.render(G.views);
   for (const h of G.huds) updateHud(h, race);
-  if (G.human >= 0) { const r = race.racers[G.human]; sound.hum(r.v / V_MAX, r.boostT > 0, G.mode === 'race' && r.mode === 'drive' && race.state !== 'finished'); }
+  if (G.human >= 0) { const r = race.racers[G.human]; sound.hum(r.v / V_MAX, r.boostT > 0, G.mode === 'race' && r.mode === 'drive' && !r.finished); }
 }
 function frame(now) {
   updateWhenIdle();
@@ -270,6 +280,14 @@ function frame(now) {
   if (G.frame % 90 === 0 && G.frame > 100 && G.slow > 0.021 && world.pixelRatio > 0.75) { world.pixelRatio = Math.max(0.75, world.pixelRatio - 0.25); G.slow = 0.016; }
 }
 
+// Keep the screen on while a race is under way. The browser drops the lock whenever the page is hidden.
+let wake = null;
+function keepAwake(on) {
+  if (!on) { wake?.release().catch(() => {}); wake = null; return; }
+  if (wake && !wake.released) return;
+  navigator.wakeLock?.request('screen').then(l => { wake = l; }).catch(() => {});
+}
+
 // ---------- screens ----------
 function show(id) {
   for (const s of document.querySelectorAll('.screen')) s.classList.toggle('show', s.id === id);
@@ -280,11 +298,11 @@ function pause() {
   G.mode = 'paused'; show('pause'); sound.hum(0, false, false);
   for (const h of G.huds) h.pad.release();
 }
-function resume() { if (G.mode === 'paused') { G.mode = 'race'; G.last = performance.now(); show(null); } }
-function quit() { sound.stopMusic(); attract(); show('menu'); }
+function resume() { if (G.mode === 'paused') { sound.unlock(); G.mode = 'race'; G.last = performance.now(); show(null); keepAwake(true); } }
+function quit() { sound.stopMusic(); keepAwake(false); attract(); show('menu'); }
 function showResults() {
   if (G.mode !== 'race' && G.mode !== 'paused') return;
-  G.mode = 'results';
+  G.mode = 'results'; keepAwake(false);
   const race = G.race, me = race.racers[G.human];
   $('resultsTitle').textContent = me.place === 1 ? 'You won!' : me.place <= 3 ? `${me.place}${ORD(me.place)} place!` : `You finished ${me.place}${ORD(me.place)}`;
   const rows = race.racers.slice().sort((a, b) => a.place - b.place).map(r => {
@@ -432,6 +450,10 @@ $('backBtn').addEventListener('click', () => { sound.click(); show('menu'); });
 async function go() {
   sound.unlock(); sound.click();
   if (settings.steer === 'tilt' && coarse && !tilt.active) {
+    // iOS only asks for motion permission from a tap: a gamepad or key press would be refused as "denied".
+    if (Tilt.needsPermission && navigator.userActivation && !navigator.userActivation.isActive) {
+      $('setupNote').textContent = 'Tap GO! on the screen to allow tilt steering.'; return;
+    }
     const res = await tilt.enable();           // iOS shows its motion permission prompt here, from this tap
     if (res !== 'ok') {
       settings.steer = 'buttons'; save(); refreshSetup();
@@ -456,41 +478,56 @@ function advance() {
   else if (G.screen === 'results') { if (G.pendingHatch) showHatch(); else $('againBtn').click(); }
   else if (G.screen === 'hatch') { if ($('hatchBtns').style.visibility === 'hidden') G.hatchNext(); else startRace(); }
 }
+// Back out of a screen: keyboard Escape, gamepad B (or Select to quit from pause).
+function back() {
+  if (G.screen === 'setup') show('menu');
+  else if (G.screen === 'pause') resume();
+  else if (G.screen === 'den') $('denBackBtn').click();
+  else if (G.screen === 'results' || G.screen === 'hatch') quit();
+}
 function cycleRider(dir) {
   if (G.screen !== 'setup') return;
   const i = CHARACTERS.findIndex(c => c.id === settings.character);
   settings.character = CHARACTERS[(i + dir + CHARACTERS.length) % CHARACTERS.length].id; save(); sound.click(); refreshSetup();
 }
 keyboard.onKey = e => {
-  if (e.code === 'Enter' || e.code === 'NumpadEnter') { sound.unlock(); advance(); }
-  else if (e.code === 'Escape' || e.code === 'KeyP') { if (G.mode === 'race') pause(); else if (G.mode === 'paused') resume(); else if (G.screen === 'setup') show('menu'); }
+  if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+    // A focused button gets the Enter itself: doing both would act twice.
+    if (e.target.closest && e.target.closest('button, a, input, select')) return;
+    sound.unlock(); advance();
+  }
+  else if (e.code === 'Escape' || e.code === 'KeyP') { if (G.mode === 'race') pause(); else if (e.code === 'Escape' || G.mode === 'paused') back(); }
   else if (e.code === 'ArrowLeft' || e.code === 'KeyA') cycleRider(-1);
   else if (e.code === 'ArrowRight' || e.code === 'KeyD') cycleRider(1);
   else if (e.code === 'ArrowUp' || e.code === 'KeyW') cycleCourse(-1);
   else if (e.code === 'ArrowDown' || e.code === 'KeyS') cycleCourse(1);
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
 };
-const padHeld = { a: false, start: false, l: false, r: false, u: false, d: false };
+const padHeld = { a: false, b: false, sel: false, start: false, l: false, r: false, u: false, d: false };
 function menuPads() {
-  let a = false, start = false, l = false, r = false, u = false, d = false;
+  let a = false, b = false, sel = false, start = false, l = false, r = false, u = false, d = false;
   for (const p of listGamepads()) {
     const g = readGamepad(p); a = a || (p.buttons[0] && p.buttons[0].pressed); start = start || g.pause;
+    b = b || !!(p.buttons[1] && p.buttons[1].pressed); sel = sel || !!(p.buttons[8] && p.buttons[8].pressed);
     l = l || g.steer < -0.6; r = r || g.steer > 0.6;
     u = u || !!(p.buttons[12] && p.buttons[12].pressed) || p.axes[1] < -0.6;
     d = d || !!(p.buttons[13] && p.buttons[13].pressed) || p.axes[1] > 0.6;
   }
-  if (G.screen) {
+  if (start && !padHeld.start && G.mode === 'race') pause();
+  else if (G.screen) {
     if ((a && !padHeld.a) || (start && !padHeld.start && G.screen !== 'pause')) { sound.unlock(); advance(); }
     else if (start && !padHeld.start && G.screen === 'pause') resume();
+    else if (b && !padHeld.b) back();
+    else if (sel && !padHeld.sel && G.screen === 'pause') quit();
     if (l && !padHeld.l) cycleRider(-1);
     if (r && !padHeld.r) cycleRider(1);
     if (u && !padHeld.u) cycleCourse(-1);
     if (d && !padHeld.d) cycleCourse(1);
   }
-  padHeld.a = a; padHeld.start = start; padHeld.l = l; padHeld.r = r; padHeld.u = u; padHeld.d = d;
+  padHeld.a = a; padHeld.b = b; padHeld.sel = sel; padHeld.start = start; padHeld.l = l; padHeld.r = r; padHeld.u = u; padHeld.d = d;
 }
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); else if (G.mode === 'race') keepAwake(true); });
 const turnHint = () => { $('turn').style.display = coarse && innerHeight > innerWidth * 1.1 ? 'flex' : 'none'; };
 addEventListener('resize', turnHint); turnHint();
 

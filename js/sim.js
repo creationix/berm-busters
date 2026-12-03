@@ -41,6 +41,7 @@ export const EGG = { COMMON: 0, AIR: 1, EDGE: 2, GOLD: 3 };
 export const MAX_EGGS = 6;         // how many a ship can carry
 const EGG_RESPAWN = 25;           // seconds before a scooped egg is replaced
 const LOOSE_EGG_TIME = 12;        // dropped eggs lie on the trail this long
+const OWN_EGG_LOCK = 6;           // and their owner, respawning just behind them, cannot take them back for this long
 const eggPower = tier => 1 + tier * 0.4;  // trail < sky < cliff < golden: more reach and knockback
 
 function layEggs(track, rng) {
@@ -100,7 +101,7 @@ export class Race {
         skill: e.skill || 1, catchup: 1,
         s, d: col ? 2.3 : -2.3, th: 0, va: 0, v: 0, y: track.groundAt(s, col ? 2.3 : -2.3), vy: 0, air: false, airTime: 0,
         lapsDone: -1, progress: s - L, pos: slot + 1, finished: false, finishTime: 0, place: 0,
-        boostT: 0, mode: 'drive', timer: 0, invuln: 0, offroad: false, safeS: s,
+        boostT: 0, mode: 'drive', timer: 0, invuln: 0, offroad: false, safeS: s, safeLap: -1,
         route: null, safeRoute: null, routeChoices: {}, boostHeld: false, boostCharge: 0.35, drifting: false, driftT: 0,
         steer: 0, throttle: 0, lane: (this.rng() - 0.5) * 0.9, laneT: 2 + this.rng() * 3,
         scrapeT: 0, bumpT: 0, shieldT: 0, shieldSide: 0, landT: 0,
@@ -186,6 +187,7 @@ export class Race {
     for (let i = this.eggs.length - 1; i >= 0; i--) {
       const e = this.eggs[i];
       if (!e.alive) continue;
+      if (e.loose && e.from === r.index && this.time < e.ownerLock) continue;   // your spill is for the others to grab
       const p = this.track.path(e.route).toWorld(e.s, e.d);
       if (Math.hypot(p.x - w.x, p.z - w.z) > 2.1 || Math.abs(r.y + 0.9 - p.y - e.h) > 1.3) continue;
       r.eggs.push(e.tier);
@@ -204,7 +206,7 @@ export class Race {
     for (let i = 0; i < n; i++) {
       const s = t.wrapS(r.safeS + 5 + i * 3.5), route = r.safeRoute && s <= t.toS ? r.safeRoute : null;
       const hw = this.track.path(route).halfWidthAt(s);
-      this.eggs.push({ s, route, d: (i % 2 ? 1 : -1) * (0.8 + this.rng() * Math.max(0, hw - 3.6)), h: 0.9, tier: r.eggs.pop(), alive: true, loose: true, timer: LOOSE_EGG_TIME, from: r.index });
+      this.eggs.push({ s, route, d: (i % 2 ? 1 : -1) * (0.8 + this.rng() * Math.max(0, hw - 3.6)), h: 0.9, tier: r.eggs.pop(), alive: true, loose: true, timer: LOOSE_EGG_TIME, from: r.index, ownerLock: this.time + OWN_EGG_LOCK });
     }
     r.eggsLost += n;
     this.emit('eggdrop', r, { n });
@@ -435,6 +437,7 @@ export class Race {
       r.s -= L; r.lapsDone++;
       if (r.lapsDone >= this.laps && !r.finished) {
         r.finished = true; r.finishTime = this.time; r.place = ++this.finishCount;
+        r.knockT = 0; r.kv = 0; r.knockedBy = -1;   // a shove from before the line cannot knock out a finisher
         r.rescued = r.eggs.slice();                  // every egg still on board at the line is safe
         this.emit('finish', r, { place: r.place });
       } else if (r.lapsDone > 0) this.emit('lap', r, { lap: r.lapsDone + 1 });
@@ -443,7 +446,7 @@ export class Race {
 
     // --- hills, ramps and air: y is always a physical world height, including the bank. ---
     this.syncRoute(r, 0, false); t = this.path(r);
-    if (this.joinRoad(r)) t = this.path(r);
+    if (this.joinRoad(r)) { t = this.path(r); r.progress = r.lapsDone * L + r.s; }
     const ground = t.groundAt(r.s, r.d);
     // Ground that rises steeper than any ramp is a step (a road's edge, a change of road): ride up it,
     // but never turn it into upward speed, or the next flat stretch flings the ship into the sky.
@@ -485,7 +488,7 @@ export class Race {
       if (ad > hw + 0.2 && !r.air) r.offroad = true;
       if (ad > hw + ROUGH_WIDTH) this.slide(r, side, hw + ROUGH_WIDTH, 0.97, false);
     }
-    if (!r.air && ad <= hw) { r.safeS = r.s; r.safeRoute = r.route; }
+    if (!r.air && ad <= hw) { r.safeS = r.s; r.safeRoute = r.route; r.safeLap = r.lapsDone; }
     r.y = Math.max(r.y, t.groundAt(r.s, r.d));
     // Landing cleanly and collecting boost pads also refill the reserve a little.
     if (!r.air && r.landT > 0.34) r.boostCharge = Math.min(1, r.boostCharge + 0.08);
@@ -536,6 +539,9 @@ export class Race {
     r.route = r.safeRoute;
     const t = this.path(r);
     r.s = r.safeS > 6.5 ? r.safeS - 6 : r.safeS;     // never back across the start line
+    if (r.route) r.s = Math.max(r.s, t.fromS);       // nor back before the fork of the branch it is on
+    // Crossed the line off the road or in the air, then wiped out: back behind the line, so that lap is not done yet.
+    if (!r.finished) r.lapsDone = r.safeLap;
     r.d = 0; r.th = 0; r.va = 0; r.v = 6; r.vy = 0; r.air = false;
     r.y = t.groundAt(r.s, r.d);
     r.progress = r.lapsDone * t.length + r.s;

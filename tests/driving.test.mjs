@@ -141,7 +141,7 @@ test('hidden cuts require deliberately choosing the edge; following the normal l
 
 test('falling on a branch spills eggs there and respawns on the same branch without gaining a lap', () => {
   const t = tracks.at(-1), b = t.branches[0], s = (b.fromS + b.toS) / 2;
-  const { race, r } = riderOn(t, { route: b.id, safeRoute: b.id, s, safeS: s, eggs: [EGG.GOLD, EGG.AIR, EGG.COMMON] });
+  const { race, r } = riderOn(t, { route: b.id, safeRoute: b.id, s, safeS: s, safeLap: 0, eggs: [EGG.GOLD, EGG.AIR, EGG.COMMON] });
   race.startFall(r, 1);
   assert.equal(r.eggs.length, 1);
   assert.ok(race.eggs.every(e => e.route === b.id));
