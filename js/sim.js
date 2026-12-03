@@ -18,6 +18,8 @@ const ROUGH_WIDTH = 5;            // how far Daredevils can stray into the fores
 const BASH_REACH_S = 3.6, BASH_REACH_D = 4.4;   // how close (along / across the trail) a ship must be to get shoved
 const KNOCK_SPEED = 11;           // sideways shove, m/s, fading over about half a second
 const KNOCK_TIME = 0.9;           // while shoved, nothing holds you on the trail: not even the safety field
+const MAX_RAMP = 0.6;             // steepest climb (rise per metre) followed as a slope; anything steeper is a step
+const JOINT = 45;                 // metres past a fork where a branch and the main trail still overlap
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -137,11 +139,36 @@ export class Race {
       });
       if (!b) return;
       r.route = b.id; r.s = b.fromS;
-      this.emit('route', r, { name: b.name, hidden: !!b.hidden });
+      if (r.routeSaid !== `${r.lapsDone}:${b.id}`) { r.routeSaid = `${r.lapsDone}:${b.id}`; this.emit('route', r, { name: b.name, hidden: !!b.hidden }); }
     } else return;
     const angle = old.psiAt(r.s) - this.path(r).psiAt(r.s);
     const delta = Math.atan2(Math.sin(angle), Math.cos(angle));
     r.th = clamp(r.th + delta, -TH_MAX, TH_MAX); r.va = clamp(r.va + delta, -TH_MAX, TH_MAX);
+  }
+
+  // Where a branch and the main trail overlap, ride whichever road is under the ship. Without this a rider
+  // could be over one road while the sim kept them on the other: held by an invisible edge, or sunk into it.
+  // Computer riders steer along the road they chose, so this is only for people.
+  joinRoad(r) {
+    if (!r.human || r.finished) return false;
+    const T = this.track, here = this.path(r), hw = here.halfWidthAt(r.s);
+    let others;
+    if (r.route) others = (r.s - here.fromS) / here.scale <= JOINT || here.toS - r.s <= JOINT ? [T] : [];
+    else others = T.branches.filter(b => r.s >= b.fromS && r.s - b.fromS <= JOINT && (!b.hidden || r.d * b.side > hw - 1.8));
+    if (!others.length) return false;
+    const w = here.toWorld(r.s, r.d);
+    for (const p of others) {
+      const q = p.project(w.x, w.z, r.s);
+      if (Math.abs(q.d) > p.halfWidthAt(q.s) - 0.5) continue;               // not over that road
+      if (Math.abs(p.toWorld(q.s, q.d).y - w.y) > 1.5) continue;           // over it, but above or below it
+      if (!(Math.abs(q.d) < Math.abs(r.d) - 1 || Math.abs(r.d) > hw - 1)) continue;
+      const turn = here.psiAt(r.s) - p.psiAt(q.s), delta = Math.atan2(Math.sin(turn), Math.cos(turn));
+      r.route = p === T ? null : p.id; r.s = q.s; r.d = q.d;
+      r.th = clamp(r.th + delta, -TH_MAX, TH_MAX); r.va = clamp(r.va + delta, -TH_MAX, TH_MAX);
+      if (r.route && r.routeSaid !== `${r.lapsDone}:${r.route}`) { r.routeSaid = `${r.lapsDone}:${r.route}`; this.emit('route', r, { name: p.name, hidden: !!p.hidden }); }
+      return true;
+    }
+    return false;
   }
 
   // ----- eggs -----
@@ -416,8 +443,12 @@ export class Race {
 
     // --- hills, ramps and air: y is always a physical world height, including the bank. ---
     this.syncRoute(r, 0, false); t = this.path(r);
+    if (this.joinRoad(r)) t = this.path(r);
     const ground = t.groundAt(r.s, r.d);
-    const vyGround = (ground - groundBefore) / dt;
+    // Ground that rises steeper than any ramp is a step (a road's edge, a change of road): ride up it,
+    // but never turn it into upward speed, or the next flat stretch flings the ship into the sky.
+    const climb = ground - groundBefore, maxClimb = MAX_RAMP * Math.max(r.v * dt, 0.05);
+    const vyGround = climb > maxClimb ? Math.min(r.air ? 0 : r.vy, maxClimb / dt) : climb / dt;
     if (!r.air) {
       // If the ground drops away faster than gravity can follow, we are flying.
       if (vyGround < r.vy - GRAV * dt - 1.2 && r.v > 6) {

@@ -17,6 +17,17 @@ function catmull(p0, p1, p2, p3, t) {
   const t2 = t * t, t3 = t2 * t;
   return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
 }
+// Centripetal Catmull-Rom: spacing the knots by the square root of the distance between points keeps a
+// curve through unevenly spaced points from overshooting into loops (a branch's points are 10 m apart
+// where it leaves the trail, then 80 m apart).
+function centripetal(P0, P1, P2, P3, t, key) {
+  const knot = (a, b) => Math.max(1e-3, Math.sqrt(Math.hypot(b.x - a.x, b.z - a.z)));
+  const t0 = 0, t1 = knot(P0, P1), t2 = t1 + knot(P1, P2), t3 = t2 + knot(P2, P3), u = t1 + (t2 - t1) * t;
+  const p0 = P0[key], p1 = P1[key], p2 = P2[key], p3 = P3[key];
+  const a1 = ((t1 - u) * p0 + (u - t0) * p1) / (t1 - t0), a2 = ((t2 - u) * p1 + (u - t1) * p2) / (t2 - t1), a3 = ((t3 - u) * p2 + (u - t2) * p3) / (t3 - t2);
+  const b1 = ((t2 - u) * a1 + (u - t0) * a2) / (t2 - t0), b2 = ((t3 - u) * a2 + (u - t1) * a3) / (t3 - t1);
+  return ((t2 - u) * b1 + (u - t1) * b2) / (t2 - t1);
+}
 
 export function buildTrack(course) {
   const open = !!course.open;
@@ -30,15 +41,15 @@ export function buildTrack(course) {
   const SUB = 48;
   let len = 0, prev = null;
   for (let i = 0; i < (open ? n - 1 : n); i++) {
+    // Past an open end, mirror the next point instead of repeating the end, so the curve leaves straight along it.
+    const mirror = (a, b) => ({ x: 2 * a.x - b.x, z: 2 * a.z - b.z, y: 2 * a.y - b.y, w: a.w });
+    const P1 = P(i), P2 = P(i + 1);
+    const P0 = open && course.centripetal && i === 0 ? mirror(P1, P2) : P(i - 1);
+    const P3 = open && course.centripetal && i + 2 > n - 1 ? mirror(P2, P1) : P(i + 2);
     for (let j = 0; j < SUB; j++) {
       const t = j / SUB;
-      const q = {
-        x: catmull(P(i - 1).x, P(i).x, P(i + 1).x, P(i + 2).x, t),
-        z: catmull(P(i - 1).z, P(i).z, P(i + 1).z, P(i + 2).z, t),
-        y: catmull(P(i - 1).y, P(i).y, P(i + 1).y, P(i + 2).y, t),
-        w: catmull(P(i - 1).w, P(i).w, P(i + 1).w, P(i + 2).w, t),
-        u: i + t,
-      };
+      const curve = course.centripetal ? key => centripetal(P0, P1, P2, P3, t, key) : key => catmull(P0[key], P1[key], P2[key], P3[key], t);
+      const q = { x: curve('x'), z: curve('z'), y: curve('y'), w: curve('w'), u: i + t };
       if (prev) len += Math.hypot(q.x - prev.x, q.z - prev.z);
       q.len = len; dense.push(q); prev = q;
     }
@@ -180,10 +191,20 @@ export function buildTrack(course) {
     const fromS = sOfU(b.from), toS = sOfU(b.to);
     if (!(toS > fromS && toS < total - 35)) throw new Error(`Invalid branch ${b.id}`);
     const point = s => { const w = track.toWorld(s, 0); return { x: w.x, z: w.z, y: w.y, w: track.halfWidthAt(s) }; };
-    const geometry = buildTrack({ open: true, hidden: !!b.hidden, name: b.name, halfWidth: b.halfWidth || 3.5,
+    const geometry = buildTrack({ open: true, centripetal: true, hidden: !!b.hidden, name: b.name, halfWidth: b.halfWidth || 3.5,
       points: [point(fromS), point(fromS + 10), ...b.points.map(p => ({ ...p, x: p.x * sc, z: p.z * sc })), point(toS - 10), point(toS)],
       features: b.features || [], edges: b.edges || [] });
     const scale = (toS - fromS) / geometry.length, local = s => clamp((s - fromS) / scale, 0, geometry.length);
+    // Where the roads overlap, shape the branch like the trail (height and bank), so the two surfaces meet.
+    const BLEND = 25, G = geometry;
+    for (let i = 0; i < G.N; i++) {
+      const l = i * G.step, a = l / BLEND, z = (G.length - l) / BLEND;
+      if (a >= 1 && z >= 1) continue;
+      const f = a < 1 ? a * a * (3 - 2 * a) : z * z * (3 - 2 * z), s = a < 1 ? fromS + l : toS - (G.length - l);
+      G.BANK[i] = track.bankAt(s) + (G.BANK[i] - track.bankAt(s)) * f;
+      G.Y[i] = track.heightAt(s) + (G.Y[i] - track.heightAt(s)) * f;
+      G.baseY[i] = track.baseHeightAt(s) + (G.baseY[i] - track.baseHeightAt(s)) * f;
+    }
     const path = { ...track, branches: [], geometry, ...b, fromS, toS, scale, length: total,
       toWorld: (s, d, out) => geometry.toWorld(local(s), d, out), speedScale: () => scale };
     for (const key of ['heightAt', 'baseHeightAt', 'kappaAt', 'bankAt', 'halfWidthAt', 'psiAt']) path[key] = s => geometry[key](local(s));
@@ -194,9 +215,36 @@ export function buildTrack(course) {
   track.path = id => track.branches.find(b => b.id === id) || track;
   let terrain;
   track.getTerrain = () => terrain || (terrain = createTerrain(track));
+  // Off the trail the land is carved below the road (and ignores its ramps), so blend from the road's
+  // edge down to the land over a short verge: the ground never steps, whichever way you cross the edge.
+  const VERGE = 4;
   for (const path of [track, ...track.branches]) path.groundAt = (s, d) => {
-    const w = path.toWorld(s, d), land = track.getTerrain().heightAt(w.x, w.z);
-    return Math.abs(d) <= path.halfWidthAt(s) ? Math.max(w.y, land) : land;
+    const w = path.toWorld(s, d), land = track.getTerrain().heightAt(w.x, w.z), hw = path.halfWidthAt(s);
+    const o = Math.abs(d) - hw;
+    if (o <= 0) return Math.max(w.y, land);
+    if (o >= VERGE) return land;
+    const edge = path.toWorld(s, Math.sign(d) * hw).y, f = o / VERGE;
+    return Math.max(land, edge + (land - edge) * f * f * (3 - 2 * f));
+  };
+  // Where on this path a world point lies, searching `span` metres either side of the lap coordinate s.
+  const nearestIndex = (geo, x, z, i0, i1) => {
+    let best = Infinity, bi = i0;
+    for (let i = i0; i <= i1; i++) {
+      const k = geo.open ? clamp(i, 0, geo.N - 1) : ((i % geo.N) + geo.N) % geo.N;
+      const dd = (x - geo.X[k]) ** 2 + (z - geo.Z[k]) ** 2;
+      if (dd < best) { best = dd; bi = k; }
+    }
+    const dx = x - geo.X[bi], dz = z - geo.Z[bi], c = Math.cos(geo.PSI[bi]), sn = Math.sin(geo.PSI[bi]);
+    return { s: bi * geo.step + dx * c + dz * sn, d: -dx * sn + dz * c };
+  };
+  track.project = (x, z, s, span = 40) => {
+    const q = nearestIndex(track, x, z, Math.floor((s - span) / step), Math.ceil((s + span) / step));
+    return { s: track.wrapS(q.s), d: q.d };
+  };
+  for (const b of track.branches) b.project = (x, z, s, span = 40) => {
+    const g = b.geometry, l = clamp((s - b.fromS) / b.scale, 0, g.length);
+    const q = nearestIndex(g, x, z, Math.floor((l - span) / g.step), Math.ceil((l + span) / g.step));
+    return { s: b.fromS + clamp(q.s, 0, g.length) * b.scale, d: q.d };
   };
   return track;
 }

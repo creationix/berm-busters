@@ -45,8 +45,8 @@ export const FOSSIL_FLATS = {
   ],
   // The mountain the trail climbs round sits inside the loop.
   branches: [
-    { id: 'fern-cut', name: 'Fern Cut', from: 2.2, to: 6.3, side: -1, hidden: true, halfWidth: 2.4,
-      points: [{ x: 144, z: -2, y: 3 }, { x: 126, z: -48, y: 6 }] },
+    { id: 'fern-cut', name: 'Fern Cut', from: 2.3, to: 7.8, side: -1, hidden: true, halfWidth: 2.4,
+      points: [{ x: 150, z: 46, y: 3 }, { x: 108, z: -78, y: 6 }] },
   ],
   mountain: { x: 10, z: -15, radius: 80, height: 34 },
   // Lee Creek runs alongside the home straight.
@@ -85,11 +85,11 @@ export const CREEKSIDE_CRUISE = {
     { type: 'kicker', at: 10.7, h: 1, len: 10 },
   ],
   branches: [
-    { id: 'creek-loop', name: 'Creek Loop', from: 2.7, to: 7.2, side: 1, halfWidth: 4.4,
+    { id: 'creek-loop', name: 'Creek Loop', from: 2.4, to: 6.9, side: 1, halfWidth: 4.4,
       points: [{ x: 176, z: -20, y: 2 }, { x: 184, z: -90, y: 5 }, { x: 124, z: -128, y: 5 }, { x: 48, z: -106, y: 4 }],
       features: [{ type: 'boost', at: 1.4 }, { type: 'boost', at: 3.1 }, { type: 'table', at: 4.2, h: 1.2 }] },
-    { id: 'reed-cut', name: 'Reed Cut', from: 7.6, to: 11, side: -1, hidden: true, halfWidth: 2.4,
-      points: [{ x: -92, z: 0, y: 1 }, { x: -74, z: 36, y: 0.5 }] },
+    { id: 'reed-cut', name: 'Reed Cut', from: 7.8, to: 11.25, side: -1, hidden: true, halfWidth: 2.4,
+      points: [{ x: -110, z: -30, y: 1 }, { x: -56, z: 66, y: 0.5 }] },
   ],
   mountain: { x: 4, z: -8, radius: 62, height: 15 },
   creek: { z: 92, width: 15, depth: 9 },
@@ -139,9 +139,9 @@ export const PINE_HOLLOW = {
     { type: 'kicker', at: 14.3, h: 1.6, len: 10 },
   ],
   branches: [
-    { id: 'hollow-cut', name: 'Hollow Cut', from: 0.6, to: 3.7, side: 1, hidden: true, halfWidth: 2.3,
-      points: [{ x: -102, z: -36, y: 2 }, { x: -68, z: -42, y: 3 }] },
-    { id: 'canopy-loop', name: 'Canopy Loop', from: 5.1, to: 9, side: 1, halfWidth: 3.6,
+    { id: 'hollow-cut', name: 'Hollow Cut', from: 0.5, to: 3.7, side: 1, hidden: true, halfWidth: 2.3,
+      points: [{ x: -132, z: -54, y: 2 }, { x: -68, z: -42, y: 3 }] },
+    { id: 'canopy-loop', name: 'Canopy Loop', from: 5.6, to: 9.3, side: 1, halfWidth: 3.6,
       points: [{ x: 140, z: 118, y: 6 }, { x: 188, z: 74, y: 9 }, { x: 188, z: 0, y: 10 }, { x: 154, z: -56, y: 11 }],
       features: [{ type: 'boost', at: 1.4 }, { type: 'boost', at: 2.8 }, { type: 'boost', at: 4.1 }, { type: 'kicker', at: 4.8, h: 1.5, len: 10 }] },
   ],
@@ -198,11 +198,11 @@ export const BLUFF_RUN = {
     { type: 'kicker', at: 15.4, h: 1.8, len: 11 },
   ],
   branches: [
-    { id: 'ridge-cut', name: 'Ridge Cut', from: 3.8, to: 7.4, side: -1, hidden: true, halfWidth: 2.6,
+    { id: 'ridge-cut', name: 'Ridge Cut', from: 3.75, to: 6.9, side: -1, hidden: true, halfWidth: 2.6,
       points: [{ x: 132, z: -62, y: 24 }, { x: 114, z: -100, y: 27 }],
       edges: [{ from: 1.8, to: 4.3, left: 'cliff', right: 'cliff', surface: 'wood' }] },
-    { id: 'lower-pass', name: 'Lower Pass', from: 8.8, to: 11.5, side: -1, halfWidth: 3.8,
-      points: [{ x: -32, z: -70, y: 13 }, { x: -66, z: -35, y: 11 }, { x: -118, z: -4, y: 13 }],
+    { id: 'lower-pass', name: 'Lower Pass', from: 8.5, to: 12.2, side: -1, halfWidth: 3.8,
+      points: [{ x: -56, z: -100, y: 13 }, { x: -66, z: -35, y: 11 }, { x: -118, z: -4, y: 13 }],
       features: [{ type: 'boost', at: 2.3 }, { type: 'boost', at: 3.5 }] },
   ],
   mountain: { x: 12, z: -26, radius: 90, height: 48 },

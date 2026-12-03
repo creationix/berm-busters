@@ -301,6 +301,14 @@ export class World {
       for (let k = 0; k < 6; k++) col.push(color.r, color.g, color.b);
     };
     const EDGE_W = 0.65;
+    // Where a branch still lies on the main trail, leave out every piece of it that touches the trail, so the
+    // branch seems to leave from the trail's edge instead of the two surfaces poking through each other.
+    const main = this.track, branch = main.branches.find(b => b.geometry === t);
+    const nearEnd = i => !!branch && (i * t.step < 40 || (N - 1 - i) * t.step < 40);
+    const onMain = (i, ...vs) => nearEnd(i) && vs.some(v => {
+      const q = main.project(v.x, v.z, branch.fromS + i * t.step * branch.scale, 30);
+      return Math.abs(q.d) < main.halfWidthAt(q.s) - 0.05 && Math.abs(main.toWorld(q.s, q.d).y - v.y) < 0.6;
+    });
     for (let i = 0; i < (t.open ? N - 1 : N); i++) {
       const hw0 = t.HW[i], hw1 = t.HW[t.index((i + 1) * t.step)], surf = t.SURFACE[i];
       // riding surface, striped along its length so speed is easy to read
@@ -308,9 +316,14 @@ export class World {
       if (surf === SURF.WOOD) { hex = '#b9803f'; shade = i % 2 ? 1 : 0.86; }
       else if (surf === SURF.ROCK) { hex = '#cfb089'; shade = (i >> 2) % 2 ? 1 : 0.93; }
       else { hex = t.course.hidden ? '#8a8057' : '#cf9f66'; shade = (i >> 2) % 2 ? 1 : 0.92; }
-      point(i, -(hw0 - EDGE_W), 0.03, a); point(i, hw0 - EDGE_W, 0.03, b);
-      point(i + 1, -(hw1 - EDGE_W), 0.03, c); point(i + 1, hw1 - EDGE_W, 0.03, d);
-      quad(hex, shade);
+      // cut into strips across the road near a branch's ends, so the cut-out follows the trail's edge closely
+      const strips = nearEnd(i) ? 8 : 1;
+      for (let k = 0; k < strips; k++) {
+        const f0 = -1 + 2 * k / strips, f1 = -1 + 2 * (k + 1) / strips;
+        point(i, f0 * (hw0 - EDGE_W), 0.03, a); point(i, f1 * (hw0 - EDGE_W), 0.03, b);
+        point(i + 1, f0 * (hw1 - EDGE_W), 0.03, c); point(i + 1, f1 * (hw1 - EDGE_W), 0.03, d);
+        if (!onMain(i, a, b, c, d)) quad(hex, shade);
+      }
       // edge bands: cream markers in the forest, hazard stripes where there is a drop, grey by a rock wall
       for (const side of [-1, 1]) {
         const e = side < 0 ? t.EDGE_L[i] : t.EDGE_R[i];
@@ -318,6 +331,7 @@ export class World {
         const eh = t.course.hidden ? '#8a8057' : e === EDGE.CLIFF ? (on ? '#ff8a1f' : '#2b2b30') : e === EDGE.WALL ? '#8d7b66' : (on ? '#fff6dc' : '#e7c58e');
         point(i, side * (hw0 - EDGE_W), 0.03, a); point(i, side * hw0, 0.03, b);
         point(i + 1, side * (hw1 - EDGE_W), 0.03, c); point(i + 1, side * hw1, 0.03, d);
+        if (onMain(i, a, b, c, d)) continue;
         quad(eh, 1);
         // skirt down into the ground so ramps and banked corners have solid sides
         const bridge = t.EDGE_L[i] === EDGE.CLIFF && t.EDGE_R[i] === EDGE.CLIFF;

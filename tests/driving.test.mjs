@@ -157,3 +157,47 @@ test('banking is applied once to the physics height and once to the road, never 
   assert.equal(race.pose(r).y, r.y);
   assert.ok(r.y >= t.toWorld(s, d).y);
 });
+
+const steerTo = (r, target) => Math.max(-1, Math.min(1, (target - r.d) * 0.25 - r.th * 1.6));
+
+for (const track of tracks) {
+  test(`${track.name}: driving off into the forest and back on never launches the ship`, () => {
+    for (let s = 40; s < track.length - 40; s += 30) for (const side of [-1, 1]) {
+      if (track.edgeAt(s, side) !== EDGE.FOREST || track.edgeAt(s + 30, side) !== EDGE.FOREST) continue;
+      if (track.branches.some(b => s > b.fromS - 40 && s < b.toS + 10)) continue;
+      if (track.ramps.some(rp => rp.s - s > -40 && rp.s - s < 90)) continue;     // a real jump is meant to fly
+      const { race, r } = riderOn(track, { s, d: 0, v: 26 });
+      for (let i = 0; i < 150; i++) {
+        race.step([{ steer: i < 50 ? side : i < 80 ? 0 : -side }]);
+        assert.ok(r.vy < 15, `upward ${r.vy.toFixed(1)} m/s near s=${s}`);
+        assert.ok(r.y - race.path(r).groundAt(r.s, r.d) < 3, `flung up near s=${s}`);
+      }
+    }
+  });
+  for (const branch of track.branches) {
+    test(`${branch.name}: joins the trail smoothly, with no tight turn and no step at either end`, () => {
+      const g = branch.geometry;
+      for (let i = 0; i < g.N; i++) assert.ok(1 / Math.abs(g.KAPPA[i]) > 15, `turn of radius ${(1 / Math.abs(g.KAPPA[i])).toFixed(1)} m at ${i} m`);
+      for (const d of [-2, 0, 2]) {
+        assert.ok(Math.abs(branch.groundAt(branch.fromS, d) - track.groundAt(branch.fromS, d)) < 0.05);
+        assert.ok(Math.abs(branch.groundAt(branch.toS, d) - track.groundAt(branch.toS, d)) < 0.05);
+      }
+    });
+    if (!branch.hidden) test(`${branch.name}: a rider who keeps to the far side stays on the trail; one who steers in takes the branch`, () => {
+      for (const take of [false, true]) {
+        const d0 = branch.side * (take ? 2.5 : -1.5);
+        const { race, r } = riderOn(track, { s: branch.fromS - 40, d: d0, v: 24, assist: 0.45, daredevil: false });
+        let took = false, maxVy = 0;
+        for (let i = 0; i < 60 * 14 && !(r.s > branch.toS + 20 && !r.route); i++) {
+          const target = r.route ? (take ? 0 : -branch.side * 9) : take && r.s > branch.fromS + 2 ? branch.side * 4 : d0;
+          race.step([{ steer: steerTo(r, target) }]);
+          if (r.route === branch.id) took = true;
+          maxVy = Math.max(maxVy, r.vy);
+        }
+        assert.equal(took, take);
+        assert.equal(r.mode, 'drive');
+        assert.ok(maxVy < 15);
+      }
+    });
+  }
+}
