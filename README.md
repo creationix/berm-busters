@@ -2,7 +2,7 @@
 
 A hover-ship racing game for kids, set on the mountain bike trails of Devil's Den State Park in the Arkansas Ozarks. Animal riders, cartoon ships, berms, ramps and jumps.
 
-Play: https://creationix.github.io/berm-busters/
+Play: https://berm-busters.revision.site/
 
 **Status:** first playable. Four courses, a solo race against seven computer riders, with touch, tilt, keyboard and gamepad controls. Bash rivals off the trail, rescue eggs along the way, and hatch them afterwards into baby Ozark animals for your Den. Split-screen and play between devices come next. A device check page (screen fit, tilt, gamepads, device-to-device connection) is at `check.html`.
 
@@ -28,7 +28,7 @@ Tilt steering reaches full turn at 15° and responds in one or two sensor update
 ## How it is built
 
 - Plain HTML and JavaScript modules, no build step. Open `index.html` from any static web server.
-- Installable (web app manifest) and works offline through a network-first service worker (`sw.js`).
+- Hosted on [revision](https://revision.studio): push to the `revision` remote to deploy. Installable (web app manifest) and works offline through revision's service worker; new versions load only on the title menu, never mid-race (`js/update.js`).
 - 3D with [Three.js](https://threejs.org/) and device-to-device play over WebRTC with [PeerJS](https://peerjs.com/). Both are MIT-licensed and copied into `vendor/` at pinned versions (Three.js 0.160.0, PeerJS 1.5.5) so the game does not depend on a CDN.
 
 Run the gameplay checks with Node.js 22.7 or newer: `node --test tests/*.test.mjs`.

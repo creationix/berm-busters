@@ -9,6 +9,7 @@ import { CRITTERS, critterById, hatch, loadDen, saveDen, addToDen, denCount, RAR
 import { Keyboard, TouchPad, PlayerInput, listGamepads, readGamepad } from './input.js';
 import { Tilt } from './tilt.js';
 import { Sound } from './audio.js';
+import { setBusy, updateWhenIdle } from './update.js';
 
 const BUILD = '2026-11-12.2';
 const LS = 'berm-busters-';            // other games share this origin: keep every saved key under this prefix
@@ -251,6 +252,7 @@ function draw(dt) {
   if (G.human >= 0) { const r = race.racers[G.human]; sound.hum(r.v / V_MAX, r.boostT > 0, G.mode === 'race' && r.mode === 'drive' && race.state !== 'finished'); }
 }
 function frame(now) {
+  updateWhenIdle();
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - G.last) / 1000 || 0);
   G.last = now; G.frame++;
@@ -498,7 +500,8 @@ attract();
 show('menu');
 requestAnimationFrame(frame);
 window.__bbReady = true;
-if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+// Reload to a new version only on the title menu: a race, pause, results or hatch is never interrupted.
+setBusy(() => G.screen !== 'menu');
 
 // Hooks for automated checks: the preview pane throttles animation frames when hidden,
 // so tests step the simulation directly.

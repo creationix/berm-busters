@@ -451,7 +451,7 @@ $('copyBtn').addEventListener('click', async () => {
 const room = new URLSearchParams(location.search).get('room');
 if (room) { $('codeIn').value = room.toUpperCase().slice(0, 4); join(room); }
 
-if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+navigator.serviceWorker?.register('/_revision/sw.js?skip=tests/', { scope: '/' }).catch(() => {});
 
 // Hooks for automated checks.
 window.__bb = { net, tilt, host, join, leave, refresh, setLayout, readPads, BUILD };
