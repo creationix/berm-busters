@@ -94,6 +94,7 @@ Each is one page of Markdown. Read it before the work it's about, not all of the
 ## This project
 
 - **Zoom: like a native app.** It's a game for children, mostly touched: pinch and double-tap zoom are refused.
+- **Shared head in `_head.html`:** viewport, manifest, icons and `js/update.js`, for both `index.html` and `check.html`.
 - **Reloads only on the title menu.** `js/update.js` registers revision's service worker; `js/main.js` marks every
   screen but the menu as busy, so a race, pause, results or hatch is never interrupted by a new version.
 - **Landscape only.** The manifest locks orientation and asks for full screen; the game is built for one way up.
